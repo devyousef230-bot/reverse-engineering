@@ -30,6 +30,7 @@ Its goal is to make working with supported file variants more accessible through
 - **WebAssembly runtime** — run the analysis engine directly in the browser.
 - **Local file processing** — files are read locally by the browser.
 - **Password handling** — supports password input when required by a supported format variant.
+- **VLESS link conversion** — extracts supported VLESS profiles from decrypted JSON and exports share links locally.
 - **Bilingual interface** — English and Persian.
 - **Light and dark themes** — choose the appearance you prefer.
 
