@@ -66,9 +66,24 @@
    if(!links.length)throw Error(lang==='fa'?'پروفایل VLESS سازگار پیدا نشد؛ نوع یا فیلدهای پروفایل پشتیبانی نمی‌شوند.':'No supported VLESS profiles found. The profile type or required fields may be unsupported.');
    return {links,found:profiles.length};
  }
- async function boot(){if(typeof Go==='undefined'){setStatus('WASM runtime is missing. Reload the page.','bad');return}
- try{const go=new Go();const response=await fetch('peperouny.wasm');if(!response.ok)throw Error('WASM file not found');const result=await WebAssembly.instantiateStreaming(response,go.importObject);go.run(result.instance);engineReady=true;$('analyze').disabled=!selected;setStatus(lang==='fa'?'موتور آماده است.':'Engine ready.','good')}
- catch(e){setStatus((lang==='fa'?'بارگذاری موتور ناموفق بود: ':'Could not load engine: ')+e.message,'bad')}}
+ async function boot(){
+   $('analyze').disabled=true;
+   if(typeof Go==='undefined'){setStatus(lang==='fa'?'فایل wasm_exec.js بارگذاری نشده است. صفحه را با رفرش کامل باز کن.':'WASM runtime (wasm_exec.js) did not load. Hard-refresh the page.','bad');return}
+   try{
+     const go=new Go();
+     const response=await fetch('peperouny.wasm',{cache:'no-store'});
+     if(!response.ok)throw Error('WASM file request failed: HTTP '+response.status);
+     let result;
+     try{result=await WebAssembly.instantiateStreaming(response.clone(),go.importObject)}
+     catch(streamError){result=await WebAssembly.instantiate(await response.arrayBuffer(),go.importObject)}
+     const runPromise=go.run(result.instance);
+     await Promise.resolve();
+     if(typeof window.peperounyInspect!=='function'||typeof window.peperounyDecrypt!=='function')throw Error('WASM started but its API was not initialized');
+     engineReady=true;$('analyze').disabled=!selected;
+     setStatus(lang==='fa'?'موتور آماده است.':'Engine ready.','good');
+     if(runPromise&&typeof runPromise.catch==='function')runPromise.catch(e=>{engineReady=false;$('analyze').disabled=true;setStatus((lang==='fa'?'خطای اجرای موتور: ':'WASM runtime error: ')+e.message,'bad')});
+   }catch(e){engineReady=false;$('analyze').disabled=true;setStatus((lang==='fa'?'بارگذاری موتور ناموفق بود: ':'Could not load engine: ')+e.message,'bad')}
+ }
  function choose(f){if(!f)return;const ext=f.name.split('.').pop().toLowerCase();if(!['npvt','npvs'].includes(ext)){setStatus('Only .npvt and .npvs files are supported.','bad');return}
  selected=f;$('fname').textContent=f.name;$('fsize').textContent=size(f.size);$('ext').textContent=ext.toUpperCase();$('filebox').classList.add('show');$('analyze').disabled=!engineReady;$('pw').classList.remove('show');$('result').classList.remove('show');$('download').hidden=true;$('copy').hidden=true;$('convert').hidden=true;$('restore').hidden=true;outputText='';sourceText='';setStatus(lang==='fa'?'فایل انتخاب شد.':'File selected.')}
  function clear(){selected=null;picker.value='';$('filebox').classList.remove('show');$('analyze').disabled=true;$('pw').classList.remove('show');$('result').classList.remove('show');$('download').hidden=true;$('copy').hidden=true;$('convert').hidden=true;$('restore').hidden=true;outputText='';sourceText='';setStatus('')}
