@@ -17,23 +17,61 @@
 <p class="privacy"><strong data-en="Private by design." data-fa="حریم خصوصی از پایه.">Private by design.</strong> <span data-en="Files are processed locally. Decrypted output may contain sensitive credentials; handle it carefully." data-fa="فایل‌ها به‌صورت محلی پردازش می‌شوند. خروجی رمزگشایی ممکن است اطلاعات حساس داشته باشد؛ با دقت نگهداری‌اش کن.">Files are processed locally. Decrypted output may contain sensitive credentials; handle it carefully.</span></p>
 <div class="file" id="filebox"><div class="frow"><div class="ficon" id="ext">NPVT</div><div class="fmeta"><div class="fname" id="fname"></div><div class="fsize" id="fsize"></div></div><button class="secondary" id="clear" data-en="Remove" data-fa="حذف">Remove</button></div></div>
 <div class="password" id="pw"><label for="pass" data-en="Passphrase (if required)" data-fa="رمز عبور (در صورت نیاز)">Passphrase (if required)</label><input id="pass" type="password" autocomplete="off" placeholder="Enter passphrase"></div>
-<div class="controls"><button class="primary" id="analyze" disabled data-en="Analyze file" data-fa="تحلیل فایل">Analyze file</button><button class="secondary" id="download" hidden data-en="Download result" data-fa="دریافت خروجی">Download result</button><button class="secondary" id="copy" hidden data-en="Copy result" data-fa="کپی خروجی">Copy result</button></div>
+<div class="controls"><button class="primary" id="analyze" disabled data-en="Analyze file" data-fa="تحلیل فایل">Analyze file</button><button class="secondary" id="download" hidden data-en="Download result" data-fa="دریافت خروجی">Download result</button><button class="secondary" id="copy" hidden data-en="Copy result" data-fa="کپی خروجی">Copy result</button><button class="secondary" id="convert" hidden data-en="Convert JSON to VLESS" data-fa="تبدیل JSON به VLESS">Convert JSON to VLESS</button><button class="secondary" id="restore" hidden data-en="Show original JSON" data-fa="نمایش JSON اصلی">Show original JSON</button></div>
 <div class="status" id="status" role="status" aria-live="polite"></div><div class="result" id="result"><div class="resulthead"><span data-en="Recovered content" data-fa="محتوای بازیابی‌شده">Recovered content</span><span id="rlabel"></span></div><pre id="output"></pre></div>
 </section></main><footer><span><strong style="color:var(--txt)">peperouny.</strong> <span data-en="Independent open-source beta." data-fa="نسخه بتای مستقل و متن‌باز.">Independent open-source beta.</span></span><span>v0.2.0 · AGPL-3.0 · <a href="https://github.com/devyousef230-bot/reverse-engineering" style="color:inherit">Source</a></span></footer>
 </div>
 <script src="wasm_exec.js"></script><script>
 (() => {
  const picker=document.getElementById('picker'),drop=document.getElementById('drop'),status=document.getElementById('status');
- let selected=null,outputText='',lang='en',engineReady=false;
+ let selected=null,outputText='',sourceText='',lang='en',engineReady=false;
  const $=id=>document.getElementById(id);
  const setStatus=(s,type='')=>{status.textContent=s;status.className='status '+type};
  const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB';
+ function collectProfiles(value,out=[]){
+   if(Array.isArray(value)){value.forEach(v=>collectProfiles(v,out));return out}
+   if(!value||typeof value!=='object')return out;
+   if(value.v2rayProfile&&typeof value.v2rayProfile==='object')out.push(value.v2rayProfile);
+   for(const [key,v] of Object.entries(value)){if(key!=='v2rayProfile')collectProfiles(v,out)}
+   return out;
+ }
+ function makeVlessLink(p){
+   if(String(p.configType)!=='5')return null;
+   const id=String(p.password||'').trim();
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))return null;
+   const host=String(p.server||'').trim(),port=Number(p.serverPort);
+   if(!host||/[\s/@?#]/.test(host)||!Number.isInteger(port)||port<1||port>65535)return null;
+   const network=String(p.network||'').toLowerCase(),security=String(p.security||'none').toLowerCase();
+   if(!['tcp','ws','xhttp'].includes(network)||!['none','tls','reality'].includes(security))return null;
+   if(security==='reality'&&(!p.publicKey||!p.shortId||!p.sni))return null;
+   const q=[['encryption','none'],['type',network],['security',security]];
+   if(network==='tcp')q.push(['headerType',p.headerType||'none']);
+   if(network==='ws'||network==='xhttp'){
+     if(p.path)q.push(['path',p.path]);
+     if(network==='ws'&&p.host)q.push(['host',p.host]);
+     if(network==='xhttp'&&(p.mode||p.xhttpMode))q.push(['mode',p.mode||p.xhttpMode]);
+   }
+   if(p.sni)q.push(['sni',p.sni]);
+   if(p.fingerPrint)q.push(['fp',p.fingerPrint]);
+   if(p.insecure===true)q.push(['insecure','1'],['allowInsecure','1']);
+   if(security==='reality')q.push(['pbk',p.publicKey],['sid',p.shortId]);
+   if(p.alpn)q.push(['alpn',p.alpn]);
+   const query=q.map(([k,v])=>encodeURIComponent(k)+'='+encodeURIComponent(String(v))).join('&');
+   const label=String(p.remarks||p.server||'VLESS');
+   return 'vless://'+encodeURIComponent(id)+'@'+host+':'+port+'?'+query+'#'+encodeURIComponent(label);
+ }
+ function convertProfiles(text){
+   const root=JSON.parse(text.replace(/^\uFEFF/,'').trim());
+   const profiles=collectProfiles(root),links=profiles.map(makeVlessLink).filter(Boolean);
+   if(!links.length)throw Error(lang==='fa'?'پروفایل VLESS سازگار پیدا نشد؛ نوع یا فیلدهای پروفایل پشتیبانی نمی‌شوند.':'No supported VLESS profiles found. The profile type or required fields may be unsupported.');
+   return {links,found:profiles.length};
+ }
  async function boot(){if(typeof Go==='undefined'){setStatus('WASM runtime is missing. Reload the page.','bad');return}
  try{const go=new Go();const response=await fetch('peperouny.wasm');if(!response.ok)throw Error('WASM file not found');const result=await WebAssembly.instantiateStreaming(response,go.importObject);go.run(result.instance);engineReady=true;$('analyze').disabled=!selected;setStatus(lang==='fa'?'موتور آماده است.':'Engine ready.','good')}
  catch(e){setStatus((lang==='fa'?'بارگذاری موتور ناموفق بود: ':'Could not load engine: ')+e.message,'bad')}}
  function choose(f){if(!f)return;const ext=f.name.split('.').pop().toLowerCase();if(!['npvt','npvs'].includes(ext)){setStatus('Only .npvt and .npvs files are supported.','bad');return}
- selected=f;$('fname').textContent=f.name;$('fsize').textContent=size(f.size);$('ext').textContent=ext.toUpperCase();$('filebox').classList.add('show');$('analyze').disabled=!engineReady;$('pw').classList.remove('show');$('result').classList.remove('show');$('download').hidden=true;$('copy').hidden=true;outputText='';setStatus(lang==='fa'?'فایل انتخاب شد.':'File selected.')}
- function clear(){selected=null;picker.value='';$('filebox').classList.remove('show');$('analyze').disabled=true;$('pw').classList.remove('show');$('result').classList.remove('show');$('download').hidden=true;$('copy').hidden=true;outputText='';setStatus('')}
+ selected=f;$('fname').textContent=f.name;$('fsize').textContent=size(f.size);$('ext').textContent=ext.toUpperCase();$('filebox').classList.add('show');$('analyze').disabled=!engineReady;$('pw').classList.remove('show');$('result').classList.remove('show');$('download').hidden=true;$('copy').hidden=true;$('convert').hidden=true;$('restore').hidden=true;outputText='';sourceText='';setStatus(lang==='fa'?'فایل انتخاب شد.':'File selected.')}
+ function clear(){selected=null;picker.value='';$('filebox').classList.remove('show');$('analyze').disabled=true;$('pw').classList.remove('show');$('result').classList.remove('show');$('download').hidden=true;$('copy').hidden=true;$('convert').hidden=true;$('restore').hidden=true;outputText='';sourceText='';setStatus('')}
  $('browse').onclick=()=>picker.click();picker.onchange=()=>choose(picker.files[0]);$('clear').onclick=clear;
  ['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
  ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
@@ -41,8 +79,12 @@
  $('analyze').onclick=async()=>{if(!selected||!engineReady)return;$('analyze').disabled=true;setStatus(lang==='fa'?'در حال خواندن فایل…':'Reading file…');
  try{const data=new Uint8Array(await selected.arrayBuffer());const info=peperounyInspect(selected.name,data);if(!info.ok)throw Error(info.error);if(info.needsPassword)$('pw').classList.add('show');setStatus((lang==='fa'?'فرمت شناسایی شد: ':'Detected: ')+info.format+' · '+size(info.bytes),'good');
  const res=peperounyDecrypt(selected.name,data,$('pass').value);if(!res.ok){if(/passphrase|required|incorrect/i.test(res.error)){$('pw').classList.add('show');throw Error(res.error)}throw Error(res.error)}
- outputText=res.text;$('output').textContent=outputText;$('rlabel').textContent=info.format;$('result').classList.add('show');$('download').hidden=false;$('copy').hidden=false;setStatus(lang==='fa'?'تحلیل با موفقیت انجام شد.':'Analysis completed successfully.','good')
+ sourceText=res.text;outputText=sourceText;$('output').textContent=outputText;$('rlabel').textContent=info.format;$('result').classList.add('show');$('download').hidden=false;$('copy').hidden=false;
+ try{const parsed=convertProfiles(sourceText);$('convert').hidden=false;$('convert').textContent=(lang==='fa'?'تبدیل به VLESS':'Convert JSON to VLESS')+' ('+parsed.links.length+')'}catch{$('convert').hidden=true}
+ $('restore').hidden=true;setStatus(lang==='fa'?'تحلیل با موفقیت انجام شد.':'Analysis completed successfully.','good')
  }catch(e){setStatus(e.message,'bad')}finally{$('analyze').disabled=!selected}};
+ $('convert').onclick=()=>{try{const result=convertProfiles(sourceText);outputText=result.links.join('\n');$('output').textContent=outputText;$('rlabel').textContent='VLESS · '+result.links.length;$('restore').hidden=false;$('convert').hidden=true;setStatus((lang==='fa'?'تبدیل انجام شد: ':'Converted: ')+result.links.length+(lang==='fa'?' لینک VLESS':' VLESS links'),'good')}catch(e){setStatus(e.message,'bad')}};
+ $('restore').onclick=()=>{outputText=sourceText;$('output').textContent=outputText;$('rlabel').textContent='JSON';$('restore').hidden=true;try{const result=convertProfiles(sourceText);$('convert').hidden=false;$('convert').textContent=(lang==='fa'?'تبدیل به VLESS':'Convert JSON to VLESS')+' ('+result.links.length+')'}catch{$('convert').hidden=true}setStatus(lang==='fa'?'JSON اصلی نمایش داده شد.':'Original JSON restored.','good')};
  $('download').onclick=()=>{const blob=new Blob([outputText],{type:'text/plain;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=(selected?.name||'peperouny').replace(/\.(npvt|npvs)$/i,'')+'.txt';a.click();URL.revokeObjectURL(url)};
  $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(outputText);setStatus(lang==='fa'?'خروجی کپی شد.':'Output copied.','good')}catch{setStatus('Clipboard permission unavailable.','bad')}};
  $('theme').onclick=()=>document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';
